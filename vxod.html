@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Вход/Регистрация</title>
+    <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+</head>
+<body>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: Arial; 
+            background: #ffffff; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            min-height: 100vh; 
+            padding: 20px; 
+        }
+        .auth-box { 
+            background: white; 
+            padding: 30px; 
+            border-radius: 10px; 
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1); 
+            width: 100%; 
+            max-width: 400px; 
+        }
+        h2 { 
+            text-align: center; 
+            margin-bottom: 20px; 
+            color: #333; 
+        }
+        input { 
+            width: 100%; 
+            padding: 12px; 
+            margin-bottom: 15px; 
+            border: 1px solid #ddd; 
+            border-radius: 5px; 
+            font-size: 16px; 
+        }
+        button { 
+            width: 100%; 
+            padding: 12px; 
+            background: #1877f2; 
+            color: white; 
+            border: none; 
+            border-radius: 5px; 
+            font-size: 16px; 
+            cursor: pointer; 
+        }
+        button:hover { background: #166fe5; }
+        .switch { 
+            text-align: center; 
+            margin-top: 15px; 
+            color: #666; 
+        }
+        .switch a { 
+            color: #1877f2; 
+            text-decoration: none; 
+        }
+        .error { 
+            color: red; 
+            font-size: 14px; 
+            margin-bottom: 10px; 
+            min-height: 20px; 
+        }
+        .hidden { display: none; }
+    </style>
+    <div class="auth-box">
+        <form id="loginForm">
+            <h2>Вход</h2>
+            <div class="error" id="loginError"></div>
+            <input type="email" id="loginEmail" placeholder="Email" required>
+            <input type="password" id="loginPass" placeholder="Пароль" required>
+            <button type="submit">Войти</button>
+            <div class="switch">
+                Нет аккаунта? <a href="#" onclick="showForm('reg')">Зарегистрироваться</a>
+            </div>
+            </form>
+            <div style="position: fixed; top: 20px; right: 20px;">
+    <a href="index.html" style="background: #ff4757; color: white; padding: 10px 20px; border-radius: 5px; text-decoration: none; font-size: 14px;">
+        Выход
+    </a>
+</div>
+        <form id="regForm" class="hidden">
+            <h2>Регистрация</h2>
+            <div class="error" id="regError"></div>
+            <input type="text" id="regName" placeholder="Имя" required>
+            <input type="email" id="regEmail" placeholder="Email" required>
+            <input type="password" id="regPass" placeholder="Пароль (минимум 6 символов)" required>
+            <input type="password" id="regPass2" placeholder="Повторите пароль" required>
+            <button type="submit">Создать аккаунт</button>
+            <div class="switch">
+                Есть аккаунт? <a href="#" onclick="showForm('login')">Войти</a>
+            </div>
+        </form>
+    </div>
+    <script>
+    // Проверка: если уже авторизован, перенаправить на главную
+    auth.onAuthStateChanged((user) => {
+        if (user) {
+            checkUserRole(user.uid);
+        }
+    });
+
+    async function checkUserRole(userId) {
+        try {
+            const userDoc = await db.collection('users').doc(userId).get();
+            if (userDoc.exists) {
+                const userData = userDoc.data();
+                if (userData.role === 'admin') {
+                    window.location.href = 'admin.html';  // Админ -> в админку
+                } else {
+                    window.location.href = 'index.html';   // Обычный пользователь -> на главную
+                }
+            } else {
+                window.location.href = 'index.html';
+            }
+        } catch (error) {
+            console.error('Ошибка проверки роли:', error);
+            window.location.href = 'index.html';
+        }
+    }
+
+    // Регистрация (с автоматической установкой роли 'student')
+    document.getElementById('regForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearErrors();
+
+        const name = document.getElementById('regName').value.trim();
+        const email = document.getElementById('regEmail').value.trim();
+        const password = document.getElementById('regPass').value;
+
+        if (password.length < 6) {
+            document.getElementById('regError').textContent = 'Пароль минимум 6 символов';
+            return;
+        }
+
+        try {
+            const userCredential = await auth.createUserWithEmailAndPassword(email, password);
+            const user = userCredential.user;
+
+            // Сохраняем пользователя с ролью 'student' по умолчанию
+            await db.collection('users').doc(user.uid).set({
+                name: name,
+                email: email,
+                role: 'student',  // По умолчанию - студент
+                createdAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+
+            alert('Регистрация успешна!');
+            // После регистрации проверим роль (будет 'student') и перенаправим на главную
+            checkUserRole(user.uid);
+        } catch (error) {
+            document.getElementById('regError').textContent = `Ошибка: ${error.message}`;
+        }
+    });
+
+    // Вход
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearErrors();
+
+        const email = document.getElementById('loginEmail').value.trim();
+        const password = document.getElementById('loginPass').value;
+
+        try {
+            const userCredential = await auth.signInWithEmailAndPassword(email, password);
+            const user = userCredential.user;
+            // После успешного входа проверяем роль и перенаправляем
+            await checkUserRole(user.uid);
+        } catch (error) {
+            document.getElementById('loginError').textContent = `Неверный email или пароль`;
+        }
+    });
+
+    function clearErrors() {
+        document.getElementById('loginError').textContent = '';
+        document.getElementById('regError').textContent = '';
+    }
+
+    function showForm(formId) {
+        document.getElementById('loginForm').classList.toggle('hidden', formId !== 'login');
+        document.getElementById('regForm').classList.toggle('hidden', formId !== 'reg');
+        clearErrors();
+    }
+</script>
+</body>
+</html>
